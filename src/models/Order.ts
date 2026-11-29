@@ -29,6 +29,8 @@ export interface OrderRecord {
   deliveryAmount: number | null;
   totalAmount: number;
   paymentMethod: OrderPaymentMethod;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
   paymentStatus: PaymentStatus;
   status: OrderStatus;
   notes: string;
@@ -71,6 +73,8 @@ const OrderSchema = new Schema<OrderRecord>({
   deliveryAmount: { type: Number, default: null, min: 0, validate: (value: number | null) => value === null || Number.isSafeInteger(value) },
   totalAmount: { type: Number, required: true, min: 0, validate: Number.isSafeInteger },
   paymentMethod: { type: String, required: true, enum: ["cod", "razorpay"] },
+  razorpayOrderId: { type: String, trim: true, maxlength: 64 },
+  razorpayPaymentId: { type: String, trim: true, maxlength: 64 },
   paymentStatus: { type: String, required: true, enum: ["Pending", "Due", "Paid", "Failed", "Refunded"], default: "Pending" },
   status: { type: String, required: true, enum: ["Pending", "Confirmed", "Cancelled", "Fulfilled"], default: "Pending" },
   notes: { type: String, maxlength: 300, default: "" },
@@ -82,3 +86,4 @@ OrderSchema.index({ userId: 1, createdAt: -1 });
 const Order: Model<OrderRecord> = (mongoose.models.Order as Model<OrderRecord>) || mongoose.model<OrderRecord>("Order", OrderSchema);
 
 export default Order;
+
