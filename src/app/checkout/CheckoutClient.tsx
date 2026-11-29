@@ -151,7 +151,7 @@ export default function CheckoutClient({ customer, addresses }: { customer: Cust
         <p className="mt-3 text-sm text-[#71686a]">Order number: <strong className="text-[#20191a]">{createdOrder.orderNumber}</strong></p>
         <p className="mt-2 text-sm text-[#71686a]">Total: <strong className="text-[#20191a]">{money(createdOrder.totalAmount / 100)}</strong></p>
         <p className="mt-4 text-sm text-[#71686a]">{createdOrder.paymentMethod === "razorpay" ? "Payment setup is coming in P3.5. No payment has been taken." : "Cash on Delivery confirmation will be completed in P3.5."}</p>
-        <Link href="/stationery" className="mt-6 inline-flex rounded-xl bg-[#760314] px-5 py-3 font-bold text-white">Continue shopping</Link>
+        <Link href="/stationery" className="mt-6 inline-flex min-h-12 items-center justify-center rounded-xl border border-[#e2ba5d] bg-[#760314] px-6 py-3 font-extrabold !text-white shadow-md shadow-[#760314]/20 transition hover:bg-[#5f020f] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#760314]/25" style={{ color: "#ffffff" }}>Continue shopping</Link>
       </section>
     </main>
   );
