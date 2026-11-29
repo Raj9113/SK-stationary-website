@@ -17,12 +17,13 @@ type ValidatedQuote = {
   totalAmount: number;
   items: Array<{ id: string; name: string; quantity: number; unitAmount: number; lineAmount: number }>;
 };
+type CreatedOrder = { orderNumber: string; status: string; paymentStatus: string; paymentMethod: PaymentMethod; totalAmount: number };
 const money = (value: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(value);
 const field = "w-full rounded-xl border border-[#d9cbbd] bg-white px-3.5 py-3 text-sm text-[#20191a] outline-none transition focus:border-[#760314] focus:ring-2 focus:ring-[#760314]/15";
 const label = "grid gap-1.5 text-sm font-semibold text-[#463b3b]";
 
 export default function CheckoutClient({ customer, addresses }: { customer: Customer; addresses: CheckoutAddress[] }) {
-  const { cart, cartTotal, cartItemCount } = useCart();
+  const { cart, cartTotal, cartItemCount, clearCart } = useCart();
   const [selectedAddress, setSelectedAddress] = useState(addresses.find(a => a.isPrimary)?.id || addresses[0]?.id || "");
   const [useNewAddress, setUseNewAddress] = useState(addresses.length === 0);
   const [details, setDetails] = useState<Customer>(customer);
@@ -34,6 +35,8 @@ export default function CheckoutClient({ customer, addresses }: { customer: Cust
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [quote, setQuote] = useState<ValidatedQuote | null>(null);
+  const [createdOrder, setCreatedOrder] = useState<CreatedOrder | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const address = useMemo(() => addresses.find(a => a.id === selectedAddress), [addresses, selectedAddress]);
   const canCheckout = cart.length > 0;
@@ -45,7 +48,56 @@ export default function CheckoutClient({ customer, addresses }: { customer: Cust
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
     setError("");
+    if (activeQuote) {
+      setSubmitting(true);
+      try {
+        const storageKey = "sk-checkout-idempotency-v1";
+        let idempotencyKey = "";
+        try {
+          const saved = JSON.parse(window.sessionStorage.getItem(storageKey) || "null") as { fingerprint?: string; key?: string } | null;
+          if (saved?.fingerprint === checkoutFingerprint && saved.key) idempotencyKey = saved.key;
+        } catch { /* Create a fresh key when session storage is unavailable or invalid. */ }
+        if (!idempotencyKey) {
+          idempotencyKey = window.crypto.randomUUID();
+          try { window.sessionStorage.setItem(storageKey, JSON.stringify({ fingerprint: checkoutFingerprint, key: idempotencyKey })); } catch { /* The request key remains stable for this submit attempt. */ }
+        }
+
+        const response = await fetch("/api/checkout/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({
+            items: cart.map(item => ({ id: item.id, quantity: item.quantity })),
+            customer: details,
+            address: useNewAddress ? newAddress : { id: selectedAddress },
+            paymentMethod,
+            notes,
+            idempotencyKey,
+          }),
+        });
+        const data = await response.json();
+        if (!response.ok || !data.ok) {
+          if (response.status === 409) setQuote(null);
+          const unavailable = Array.isArray(data.unavailable) ? data.unavailable as Array<{ name?: string; message?: string }> : [];
+          throw new Error(unavailable.length
+            ? unavailable.map(item => `${item.name || "A product"}: ${item.message || "unavailable"}`).join(" ")
+            : data.message || "Unable to create your order.");
+        }
+        setCreatedOrder(data.order as CreatedOrder);
+        setQuote(null);
+        setNotice("");
+        try { window.sessionStorage.removeItem(storageKey); } catch { /* Order creation succeeded; storage cleanup is optional. */ }
+        clearCart();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Unable to create your order.");
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     setNotice("");
     setQuote(null);
     if (!details.name.trim() || !details.email.trim() || !details.mobile.trim()) {
@@ -61,6 +113,7 @@ export default function CheckoutClient({ customer, addresses }: { customer: Cust
       setError("Choose a delivery address or enter a new one.");
       return;
     }
+    setSubmitting(true);
     try {
       const response = await fetch("/api/checkout/validate", {
         method: "POST",
@@ -85,8 +138,23 @@ export default function CheckoutClient({ customer, addresses }: { customer: Cust
       setNotice("Your contact details, address, current prices and available stock were validated by the server. No order has been created.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to validate checkout.");
+    } finally {
+      setSubmitting(false);
     }
   }
+
+  if (createdOrder) return (
+    <main className="min-h-[65vh] bg-[#f7f3ea] px-4 py-16 text-[#20191a]">
+      <section className="mx-auto max-w-xl rounded-2xl border border-[#e9e0d5] bg-[#fffdfa] p-8 text-center">
+        <PackageCheck className="mx-auto mb-4 text-[#760314]" size={42}/>
+        <h1 className="text-2xl font-extrabold text-[#5f020f]">Order created</h1>
+        <p className="mt-3 text-sm text-[#71686a]">Order number: <strong className="text-[#20191a]">{createdOrder.orderNumber}</strong></p>
+        <p className="mt-2 text-sm text-[#71686a]">Total: <strong className="text-[#20191a]">{money(createdOrder.totalAmount / 100)}</strong></p>
+        <p className="mt-4 text-sm text-[#71686a]">{createdOrder.paymentMethod === "razorpay" ? "Payment setup is coming in P3.5. No payment has been taken." : "Cash on Delivery confirmation will be completed in P3.5."}</p>
+        <Link href="/stationery" className="mt-6 inline-flex rounded-xl bg-[#760314] px-5 py-3 font-bold text-white">Continue shopping</Link>
+      </section>
+    </main>
+  );
 
   if (!canCheckout) return (
     <main className="min-h-[65vh] bg-[#f7f3ea] px-4 py-16 text-[#20191a]">
@@ -156,8 +224,8 @@ export default function CheckoutClient({ customer, addresses }: { customer: Cust
             <p className="mt-2 text-[11px] leading-relaxed text-[#71686a]">Final price, stock availability and delivery charges will be confirmed by the server before an order is placed.</p>
             {error&&<p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
             {activeQuote&&notice&&<p role="status" className="mt-4 rounded-lg bg-green-50 p-3 text-sm font-semibold text-green-800">{notice}</p>}
-            <button type="submit" className="mt-5 w-full rounded-xl bg-[#760314] px-4 py-3.5 font-extrabold text-white transition hover:bg-[#5f020f]">{activeQuote?"Revalidate checkout":"Review checkout details"}</button>
-            <p className="mt-3 text-center text-[11px] text-[#71686a]">No payment is taken and no order is created in this preview stage.</p>
+            <button type="submit" disabled={submitting} className="mt-5 w-full rounded-xl bg-[#760314] px-4 py-3.5 font-extrabold text-white transition hover:bg-[#5f020f] disabled:cursor-wait disabled:opacity-60">{submitting?"Please wait…":activeQuote?(paymentMethod==="cod"?"Create COD order":"Create order"):"Review checkout details"}</button>
+            <p className="mt-3 text-center text-[11px] text-[#71686a]">{activeQuote?"Stock will be checked and reserved atomically when you create the order.":"No order is created until server validation succeeds."}</p>
             <Link href="/account/profile/addresses" className="mt-4 block text-center text-xs font-bold text-[#760314]">Manage saved addresses</Link>
           </aside>
         </form>
