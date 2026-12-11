@@ -86,3 +86,4 @@ OrderSchema.index({ userId: 1, createdAt: -1 });
 const Order: Model<OrderRecord> = (mongoose.models.Order as Model<OrderRecord>) || mongoose.model<OrderRecord>("Order", OrderSchema);
 
 export default Order;
+
